@@ -1,0 +1,35 @@
+name: RuleTrace catalog
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+      - name: Analyze previous and current snapshots
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/ruletrace-before" "$BEFORE_SHA"
+            python ruletrace.py scan --root "$RUNNER_TEMP/ruletrace-before" --include 'examples/*.py'
+            git worktree remove "$RUNNER_TEMP/ruletrace-before"
+          fi
+          python ruletrace.py refresh --include 'examples/*.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruletrace-catalog
+          path: ruletrace-output/
+          retention-days: 7
